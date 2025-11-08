@@ -380,7 +380,44 @@
   <script async
     src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBxZKiEtDPP8foVExaLezIRI-Ak2fNj0mg&callback=initAutocomplete&libraries=places">
   </script>
+<script>
+    // --- Código que obtiene la 'dirección' (Token) y la guarda ---
 
+    // 1. Pregunta si puede enviar notificaciones
+    Notification.requestPermission().then((permission) => {
+        if (permission === 'granted') {
+            console.log('Permiso de notificación concedido. Generando dirección...');
+
+            // 2. Genera la dirección (Token) usando tu clave VAPID
+            messaging.getToken({ vapidKey: BO4k3uE5g5sfwsjWiIooy7xyGoi17tlPcYIEKdzSJeLQhS_kdWJgvndJxPAfhbybaFptGjCxNFgqNNig_2tUbFk }).then((currentToken) => {
+                if (currentToken) {
+                    console.log('Token (Dirección) de FCM obtenido:', currentToken);
+                    
+                    // 3. Guarda la dirección en tu base de datos Firestore
+                    db.collection('tokens_repartidores').doc('repartidor1').set({
+                        token: currentToken,
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp() 
+                    }).then(() => {
+                        console.log("Dirección (Token) guardada en Firestore.");
+                    });
+                    
+                } else {
+                    console.warn('No se pudo obtener el Token.');
+                }
+            });
+        } else {
+            console.warn('Permiso de notificación denegado.');
+        }
+    }).catch((err) => {
+        console.error('Error general de solicitud:', err);
+    });
+    
+    // El siguiente código es para recibir mensajes si la página está abierta
+    messaging.onMessage((payload) => {
+        console.log('Mensaje en primer plano recibido:', payload);
+        // Aquí podrías mostrar una alerta o actualizar la interfaz
+        alert(¡NUEVO PEDIDO! ID: ${payload.data.pedidoId});
+    });
+</script>
 </body>
 </html>
-
