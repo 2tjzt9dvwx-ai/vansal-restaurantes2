@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sistema de Reparto - Tacos Beto</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --verde:#39ff14;
+      --negro:#000;
+      --fondo: linear-gradient(to bottom, #000000, var(--verde));
+    }
+    body{
+      margin:0;
+      font-family: 'Roboto', sans-serif;
+      background: var(--fondo);
+      color:#fff;
+    }
+    header{
+      background:var(--verde);
+      color:var(--negro);
+      padding:14px;
+      text-align:center;
+      font-size:1.8rem;
+      font-weight:700;
+      letter-spacing:1px;
+    }
+
+    main{
+      display:flex;
+      gap:20px;
+      justify-content:center;
+      flex-wrap:wrap;
+      padding:18px;
+    }
+
+    .form-container{
+      width:400px;
+      background: rgba(0,0,0,0.65);
+      padding:18px;
+      border-radius:12px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+    }
+
+    label{ display:block; margin-top:10px; font-weight:500; }
+    input, textarea{
+      width:100%;
+      padding:8px 10px;
+      margin-top:6px;
+      border-radius:8px;
+      border: none;
+      box-sizing:border-box;
+      font-size:0.95rem;
+    }
+    textarea{ min-height:60px; resize:vertical; }
+
+    .top-buttons{
+      display:flex;
+      gap:10px;
+      margin-bottom:12px;
+    }
+
+    .btn{
+      flex:1;
+      padding:10px 12px;
+      border-radius:999px; /* redondeado completo */
+      border:none;
+      cursor:pointer;
+      font-weight:700;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+      transition: transform .12s ease, opacity .12s ease;
+    }
+    .btn:active{ transform: translateY(1px); }
+
+    .btn-guardar{
+      background:var(--verde);
+      color:var(--negro);
+    }
+    .btn-liberar{
+      background:#ff3b3b;
+      color:#fff;
+    }
+    .btn-cancel{
+      background:#ff9900;
+      color:#000;
+      border-radius:10px;
+      padding:6px 10px;
+      font-weight:700;
+    }
+
+    #map{
+      width:600px;
+      height:500px;
+      border-radius:10px;
+      border:3px solid var(--verde);
+    }
+
+    /* pedidos list */
+    .panel-pedidos{
+      width:100%;
+      max-width:1000px;
+      margin: 10px auto 40px;
+      padding: 12px;
+    }
+    .pedido{
+      background: rgba(255,255,255,0.03);
+      border-left: 6px solid var(--verde);
+      padding:12px;
+      margin-bottom:10px;
+      border-radius:10px;
+    }
+    .pedido.cancelado{ border-left-color: red; opacity:0.7; }
+    .pedido .fila{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    .pedido .meta{ font-size:0.95rem; }
+    .small { font-size:0.9rem; opacity:0.9; }
+
+    /* responsive */
+    @media (max-width:1100px){
+      #map{ width:420px; height:380px; }
+    }
+    @media (max-width:860px){
+      main{ flex-direction:column; align-items:center; }
+      #map{ width:95%; height:320px; }
+      .form-container{ width:95%; max-width:460px; }
+    }
+  </style>
+</head>
+<body>
+  <header>Sistema de Reparto - Tacos Beto</header>
+
+  <main>
+    <div class="form-container">
+      <div class="top-buttons">
+        <button class="btn btn-guardar" onclick="guardarPedido()">Guardar Pedido</button>
+        <button class="btn btn-liberar" onclick="liberarPedidos()">Liberar Pedidos</button>
+      </div>
+
+      <label>Nombre del cliente</label>
+      <input id="nombre" placeholder="Ej. Juan Pérez">
+
+      <label>Número de teléfono</label>
+      <input id="telefono" placeholder="Ej. 866..." />
+
+      <label>Dirección completa</label>
+      <input id="direccion" placeholder="Escribe y elige la dirección" />
+
+      <label>Notas del pedido</label>
+      <textarea id="notas" placeholder="Ej. Sin cebolla"></textarea>
+
+      <label>Distancia (km)</label>
+      <input id="distancia" readonly placeholder="Se calcula al elegir dirección">
+
+      <label>Costo calculado (MXN)</label>
+      <input id="costo" readonly placeholder="Se calcula automáticamente">
+
+    </div>
+
+    <div id="map"></div>
+  </main>
+
+  <section class="panel-pedidos">
+    <h2 style="color:var(--verde)">📦 Pedidos Recientes</h2>
+    <div id="pedidos-guardados"></div>
+  </section>
+
+  <!-- FIREBASE (modular) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+    import { getFirestore, collection, addDoc, onSnapshot, updateDoc, doc, deleteDoc, query, orderBy } 
+      from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+
+   // Your web app's Firebase configuration
+  const firebaseConfig = {
+    apiKey: "AIzaSyCg11-AU8OoICtVJUEHnbPPH35yGfpptcM",
+    authDomain: "vansal-repartidores.firebaseapp.com",
+    projectId: "vansal-repartidores",
+    storageBucket: "vansal-repartidores.firebasestorage.app",
+    messagingSenderId: "518299124719",
+    appId: "1:518299124719:web:80a9179bee9ef3140bac1a"
+    };
+
+    // Inicializa Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // referencias DOM (local)
+    const nombreInput = document.getElementById("nombre");
+    const telefonoInput = document.getElementById("telefono");
+    const direccionInput = document.getElementById("direccion");
+    const notasInput = document.getElementById("notas");
+    const distanciaInput = document.getElementById("distancia");
+    const costoInput = document.getElementById("costo");
+    const pedidosDiv = document.getElementById("pedidos-guardados");
+
+    // coordenadas del restaurante (ajusta si cambias de lugar)
+    const restauranteCoords = { lat: 26.915421442985, lng: -101.42286954528603 };
+
+    // funciones util: distancia Haversine en km
+    function haversineKm(a, b){
+      const R = 6371; // km
+      const dLat = (b.lat - a.lat) * Math.PI / 180;
+      const dLng = (b.lng - a.lng) * Math.PI / 180;
+      const sinLat = Math.sin(dLat/2);
+      const sinLng = Math.sin(dLng/2);
+      const aa = sinLat*sinLat + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*sinLng*sinLng;
+      const c = 2 * Math.atan2(Math.sqrt(aa), Math.sqrt(1-aa));
+      return R * c;
+    }
+
+    // regla de cobro: base 40 hasta 4 km (incluido); a partir del 5º km -> 10 pesos por km iniciado
+    function calcularCostoDesdeKm(distanciaKm){
+      const tarifaBase = 40;
+      if (isNaN(distanciaKm) || distanciaKm <= 4) return tarifaBase;
+      // km extra a cobrar (por km iniciado)
+      const extraKm = Math.ceil(distanciaKm) - 4; // ejemplo: 4.1 -> ceil(4.1)=5 -> extra=1
+      return tarifaBase + extraKm * 10;
+    }
+
+    // GUARDAR pedido en Firestore
+    async function guardarPedido(){
+      const nombre = nombreInput.value.trim();
+      const telefono = telefonoInput.value.trim();
+      const direccion = direccionInput.value.trim();
+      const notas = notasInput.value.trim();
+      const distancia = parseFloat(distanciaInput.value) || 0;
+      const costo = parseFloat(costoInput.value) || calcularCostoDesdeKm(distancia);
+
+      if(!nombre || !telefono || !direccion){
+        alert("⚠️ Completa nombre, teléfono y dirección.");
+        return;
+      }
+
+      try{
+        await addDoc(collection(db, "pedidos"), {
+          nombre, telefono, direccion, notas,
+          distancia, costo,
+          coordsDestino: window._lastCoords || null,
+          estado: "Pendiente",
+          creadoEn: new Date()
+        });
+        alert("✅ Pedido guardado");
+        limpiarFormulario();
+      }catch(err){
+        console.error("Error guardando:", err);
+        alert("❌ Error guardando pedido (ver consola)");
+      }
+    }
+
+    // LIMPIAR inputs
+    function limpiarFormulario(){
+      nombreInput.value="";
+      telefonoInput.value="";
+      direccionInput.value="";
+      notasInput.value="";
+      distanciaInput.value="";
+      costoInput.value="";
+      window._lastCoords = null;
+    }
+
+    // Mostrar pedidos en tiempo real (orden descendente por creadoEn)
+    const pedidosRef = collection(db, "pedidos");
+    const q = query(pedidosRef /*, orderBy("creadoEn", "desc")*/); // si quieres ordenar, descomenta
+    onSnapshot(q, snapshot => {
+      pedidosDiv.innerHTML = "";
+      snapshot.forEach(docSnap => {
+        const p = docSnap.data();
+        const id = docSnap.id;
+        const estado = (p.estado || "").toLowerCase();
+        const cls = estado === "cancelado" ? "pedido cancelado" : "pedido";
+        const html = document.createElement("div");
+        html.className = cls;
+        html.innerHTML = `
+          <div class="fila">
+            <div style="flex:1">
+              <div class="meta"><strong>${p.nombre}</strong> <span class="small"> - ${p.telefono}</span></div>
+              <div class="small">${p.direccion}</div>
+              <div class="small">Dist: ${p.distancia ?? "-"} km • Costo: $${p.costo ?? p.costo}</div>
+              <div class="small">Estado: <strong>${p.estado ?? "-"}</strong></div>
+              <div class="small">Notas: ${p.notas ?? ""}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end;">
+              ${ (p.estado !== "Cancelado" && p.estado !== "cancelado") ? 
+                `<button class="btn-cancel" onclick="cancelarPedido('${id}')">Cancelar</button>` : 
+                `<button class="btn-cancel" disabled>Cancelado</button>` }
+            </div>
+          </div>
+        `;
+        pedidosDiv.appendChild(html);
+      });
+    });
+
+    // Cancelar pedido (actualiza estado)
+    window.cancelarPedido = async function(id){
+      if(!confirm("¿Confirmar cancelar este pedido?")) return;
+      try{
+        await updateDoc(doc(db,"pedidos",id), { estado: "Cancelado" });
+        alert("✅ Pedido cancelado");
+      }catch(e){
+        console.error(e);
+        alert("❌ Error al cancelar");
+      }
+    };
+
+    // Liberar todos los pedidos (elimina docs) - CONFIRMA antes
+    async function liberarPedidos(){
+      if(!confirm("⚠️ Esto borrará TODOS los pedidos. ¿Continuar?")) return;
+      try{
+        const snap = await (await import("https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js")).getDocs(pedidosRef);
+        for(const d of snap.docs){
+          await deleteDoc(doc(db,"pedidos",d.id));
+        }
+        alert("🗑️ Pedidos liberados");
+      }catch(e){
+        console.error(e);
+        alert("❌ Error al liberar pedidos");
+      }
+    }
+    window.liberarPedidos = liberarPedidos;
+    window.guardarPedido = guardarPedido;
+
+    // Exponer util si quieres usar en consola
+    window._calcCosto = calcularCostoDesdeKm;
+    window._haversine = haversineKm;
+  </script>
+
+  <!-- GOOGLE MAPS (fuera de module) -->
+  <script>
+    // initAutocomplete debe estar global para callback
+    function initAutocomplete(){
+      const input = document.getElementById("direccion");
+      if(!input) return;
+      const autocomplete = new google.maps.places.Autocomplete(input, { types:["geocode"], componentRestrictions:{country:"mx"} });
+      const map = new google.maps.Map(document.getElementById("map"), {
+        center: { lat: 26.915421442985, lng: -101.42286954528603 },
+        zoom: 13
+      });
+      let marker = new google.maps.Marker({ position: { lat:26.915421442985, lng:-101.42286954528603 }, map });
+
+      autocomplete.addListener("place_changed", () => {
+        const place = autocomplete.getPlace();
+        if(!place || !place.geometry) return;
+        const loc = place.geometry.location;
+        const coords = { lat: loc.lat(), lng: loc.lng() };
+        // guardar coords globalmente para que se guarde con el pedido
+        window._lastCoords = coords;
+        // centrar mapa y mover marcador
+        map.setCenter(coords);
+        map.setZoom(15);
+        marker.setMap(null);
+        marker = new google.maps.Marker({ position: coords, map });
+        // calcular distancia y costo
+        let distanciaKm = 0;
+        if(window._haversine) {
+          distanciaKm = window._haversine({lat:26.915421442985,lng:-101.42286954528603}, coords);
+        } else {
+          // fallback
+          const R = 6371;
+          const dLat = (coords.lat - 26.915421442985) * Math.PI / 180;
+          const dLng = (coords.lng - (-101.42286954528603)) * Math.PI / 180;
+          const a = Math.sin(dLat/2)**2 + Math.cos(26.915421442985*Math.PI/180)*Math.cos(coords.lat*Math.PI/180)*Math.sin(dLng/2)**2;
+          distanciaKm = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)) * R;
+        }
+        distanciaKm = Number(distanciaKm.toFixed(2));
+        document.getElementById("distancia").value = distanciaKm;
+        // calcular costo con regla
+        let costo = 40;
+        if(window._calcCosto) costo = window._calcCosto(distanciaKm);
+        else {
+          if(distanciaKm <= 4) costo = 40;
+          else costo = 40 + (Math.ceil(distanciaKm) - 4) * 10;
+        }
+        document.getElementById("costo").value = Number(costo.toFixed(2));
+      });
+    }
+    // Exponer init para callback
+    window.initAutocomplete = initAutocomplete;
+  </script>
+
+  <script async
+    src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBxZKiEtDPP8foVExaLezIRI-Ak2fNj0mg&callback=initAutocomplete&libraries=places">
+  </script>
+
+</body>
+</html>
